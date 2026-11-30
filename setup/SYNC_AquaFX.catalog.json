@@ -101,6 +101,16 @@
             "XXH3_128": "31747bb4c925c5cbf0b03bfec3ac10dc"
           }
         ]
+      },
+      {
+        "version": "v1.0.3",
+        "release_date": "2026-11-30",
+        "file": [
+          {
+            "path": "{pluginsDir}/SYNC_AquaFX/SYNC_AquaFX.auf2",
+            "XXH3_128": "9e12d351b96e87aecf0351ca43c568be"
+          }
+        ]
       }
     ]
   }

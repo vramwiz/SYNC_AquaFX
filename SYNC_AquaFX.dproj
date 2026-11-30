@@ -44,8 +44,17 @@
         <DCC_Namespace>System;Xml;Data;Datasnap;Web;Soap;Winapi;Vcl;$(DCC_Namespace)</DCC_Namespace>
         <DCC_UnitSearchPath>.\Source\Common;.\Source\Lib;.\Source\Lib\FilterTable;.\Source\Plugin\Filter;$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
         <SanitizedProjectName>SYNC_AquaFX</SanitizedProjectName>
+        <VerInfo_IncludeVerInfo>true</VerInfo_IncludeVerInfo>
+        <VerInfo_MajorVer>1</VerInfo_MajorVer>
+        <VerInfo_MinorVer>0</VerInfo_MinorVer>
+        <VerInfo_Release>3</VerInfo_Release>
+        <VerInfo_Build>0</VerInfo_Build>
+        <VerInfo_DLL>true</VerInfo_DLL>
+        <VerInfo_Locale>1041</VerInfo_Locale>
+        <VerInfo_Keys>CompanyName=VRAMの魔術師;FileDescription=水面演出;FileVersion=1.0.3.0;InternalName=SYNC_AquaFX;LegalCopyright=Copyright (c) 2026 VRAMの魔術師;OriginalFilename=SYNC_AquaFX.auf2;ProductName=SYNC_AquaFX;ProductVersion=1.0.3</VerInfo_Keys>
     </PropertyGroup>
     <PropertyGroup Condition="'$(Cfg_1)'!=''">
+        <VerInfo_Debug>true</VerInfo_Debug>
         <DCC_DebugDCUs>true</DCC_DebugDCUs>
         <DCC_DebugInfoInExe>true</DCC_DebugInfoInExe>
         <DCC_IntegerOverflowCheck>true</DCC_IntegerOverflowCheck>
@@ -79,7 +88,6 @@
         <PostBuildEventIgnoreExitCode>False</PostBuildEventIgnoreExitCode>
         <PostBuildEventExecuteWhen>Always</PostBuildEventExecuteWhen>
         <DCC_DcuOutput>.\Win64\Release\DCU</DCC_DcuOutput>
-        <VerInfo_Locale>1041</VerInfo_Locale>
         <Manifest_File>(なし)</Manifest_File>
         <AppDPIAwarenessMode>none</AppDPIAwarenessMode>
         <DCC_ExeOutput>C:\ProgramData\aviutl2\Plugin\SYNC_AquaFX\</DCC_ExeOutput>
@@ -96,6 +104,7 @@
         <DCCReference Include="Source\Common\AquaFX_Flush.pas"/>
         <DCCReference Include="Source\Common\AquaFX_Weather.pas"/>
         <DCCReference Include="Source\Common\AquaFX_WaterDepth.pas"/>
+        <DCCReference Include="Source\Common\AquaFX_Underwater.pas"/>
         <DCCReference Include="Source\Common\AquaFX_OilSurface.pas"/>
         <DCCReference Include="Source\Common\AquaFX_Projection.pas"/>
         <DCCReference Include="Source\Common\AquaFX_Flow.pas"/>

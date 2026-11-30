@@ -52,12 +52,11 @@ begin
 end;
 
 function FindItem(const Name, Kind: string): Pointer;
-var P: PPointer; I: Integer; Header: PFILTER_ITEM_STRING;
+var P: PPointer; Header: PFILTER_ITEM_STRING;
 begin
   P := PPointer(Table^.Items);
-  for I := 0 to 98 do
+  while P^ <> nil do
   begin
-    if P^ = nil then Break;
     Header := PFILTER_ITEM_STRING(P^);
     if (string(Header^.Name) = Name) and (string(Header^.ItemType) = Kind) then Exit(P^);
     Inc(P);

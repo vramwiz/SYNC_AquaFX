@@ -53,7 +53,8 @@ uses
   System.SysUtils;
 
 const
-  MAX_GUI_ITEMS = 100;
+  // DLL内のポインター配列の容量。SDKへ渡す項目リストはnil終端。
+  MAX_GUI_ITEMS = 160;
 
 var
   GTable: TFILTER_PLUGIN_TABLE;

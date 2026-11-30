@@ -10,7 +10,7 @@ interface
 
 uses
   System.SysUtils, System.Threading, AviUtl2FilterTypes, AquaFX_Settings, AquaFX_OilSurface, AquaFX_Projection,
-  AquaFX_Shore, AquaFX_VortexSurface, AquaFX_Flush
+  AquaFX_Shore, AquaFX_VortexSurface, AquaFX_Flush, AquaFX_Underwater
   {$IFDEF DEBUG}, AquaFX_Profiling{$ENDIF};
 
 type
@@ -28,6 +28,7 @@ type
     FGrid: array of TAquaSurfaceSample;
     // 画像・効果のみモードで使う油膜の格子。油膜なしでは確保・評価しない。
     FOilGrid: array of TAquaOilSample;
+    FUnderwaterGrid: TAquaUnderwaterGrid;
     FColumns: array of TAquaColumnSample;
     FWorkPool: TThreadPool;
     {$IFDEF DEBUG}
@@ -56,6 +57,9 @@ type
       Opacity: Double; const Projection: TAquaProjection; Mode: TAquaDisplayMode;
       Shape: TAquaShape; NeedsInputMask, KeepOilGrid, PreserveInputAlpha: Boolean;
       var Output: TAquaPixels);
+    // 水中側の全画面効果。入力があれば座標の局所的な再サンプリングと色の合成を行う。
+    procedure CompositeUnderwater(const Input: TAquaPixels; Width, Height: Integer;
+      Time: Double; const Settings: TAquaSettings; ClipToInput: Boolean; var Output: TAquaPixels);
   public
     // 大きな液面で必要になったワーカーを所有し、SDKの破棄通知中に回収する。
     destructor Destroy; override;
@@ -514,6 +518,206 @@ begin
   Result.B := Round(Lerp(Base.B, Effect.B, Weight));
 end;
 
+function ByteChannel(Value: Double): Byte; inline;
+begin
+  if Value <= 0 then Exit(0);
+  if Value >= 255 then Exit(255);
+  Result := Round(Value);
+end;
+
+// 下からの全画面合成では、不透明な近傍を整数の8ビット小数で補間する。
+// 透明な近傍は共通のアルファ重み付き補間を使う。
+function SampleUnderwaterColor(const Pixels: TAquaPixels; Width, Height: Integer;
+  X, Y: Double): TPIXEL_RGBA; inline;
+var
+  IX, IY, NX, NY, U, V, InverseU, InverseV, W00, W10, W01, W11: Integer;
+  A, B, C, D: TPIXEL_RGBA;
+begin
+  if X < 0 then X := 0 else if X > Width - 1 then X := Width - 1;
+  if Y < 0 then Y := 0 else if Y > Height - 1 then Y := Height - 1;
+  IX := Trunc(X); IY := Trunc(Y);
+  NX := IX; if IX < Width - 1 then Inc(NX);
+  NY := IY; if IY < Height - 1 then Inc(NY);
+  A := Pixels[IY * Width + IX]; B := Pixels[IY * Width + NX];
+  C := Pixels[NY * Width + IX]; D := Pixels[NY * Width + NX];
+  if (A.A and B.A and C.A and D.A) <> 255 then Exit(SampleImage(Pixels, Width, Height, X, Y));
+  U := Round((X - IX) * 256); V := Round((Y - IY) * 256);
+  InverseU := 256 - U; InverseV := 256 - V;
+  W00 := InverseU * InverseV; W10 := U * InverseV;
+  W01 := InverseU * V; W11 := U * V;
+  Result.R := (A.R * W00 + B.R * W10 + C.R * W01 + D.R * W11 + 32768) shr 16;
+  Result.G := (A.G * W00 + B.G * W10 + C.G * W01 + D.G * W11 + 32768) shr 16;
+  Result.B := (A.B * W00 + B.B * W10 + C.B * W01 + D.B * W11 + 32768) shr 16;
+  Result.A := 255;
+end;
+
+procedure TAquaRenderer.CompositeUnderwater(const Input: TAquaPixels; Width, Height: Integer;
+  Time: Double; const Settings: TAquaSettings; ClipToInput: Boolean; var Output: TAquaPixels);
+var
+  X, GridW, GridH, Step: Integer;
+  GridX, ColumnStep, Opacity, Tint, Turbidity, Veil, Brightness, Murk, TintR, TintG, TintB,
+    AddR, AddG, AddB, Remain, ColorMix, GreyMix, LightMix: Double;
+  HasInput: Boolean;
+  Source, Destination: TAquaPixels;
+  Row: TProc<Integer>;
+begin
+  HasInput := Length(Input) = Width * Height;
+  Opacity := 1 - Settings.Tracks[atTransparency] * 0.01;
+  if (Opacity <= 0) or (ClipToInput and not HasInput) then
+  begin
+    if HasInput then Move(Input[0], Output[0], Length(Output) * SizeOf(TPIXEL_RGBA))
+    else FillChar(Output[0], Length(Output) * SizeOf(TPIXEL_RGBA), 0);
+    Exit;
+  end;
+  if IsNan(Time) or IsInfinite(Time) then Time := 0;
+  Time := EnsureRange(Time, -1.0E9, 1.0E9);
+  Source := Input;
+  Destination := Output;
+  Tint := Settings.Tracks[atUnderwaterTint] * 0.01;
+  Turbidity := Settings.Tracks[atUnderwaterTurbidity] * 0.01;
+  Veil := 1 - Settings.Tracks[atUnderwaterTransparency] * 0.01 * (1 - Turbidity * 0.50);
+  Murk := Turbidity * 0.56;
+  Brightness := Settings.Tracks[atUnderwaterBrightness] * 0.006;
+  AddR := ((Settings.UnderwaterColorRGB shr 16) and $FF) / 255;
+  AddG := ((Settings.UnderwaterColorRGB shr 8) and $FF) / 255;
+  AddB := (Settings.UnderwaterColorRGB and $FF) / 255;
+  TintR := Lerp(0.50, AddR, Tint);
+  TintG := Lerp(0.50, AddG, Tint);
+  TintB := Lerp(0.50, AddB, Tint);
+  // 出力のバイト範囲へ固定の加算色を移し、残りを画素の明暗に乗じる。
+  AddR := (TintR * Veil + AddR * Tint * 0.16) * Opacity * 255;
+  AddG := (TintG * Veil + AddG * Tint * 0.16) * Opacity * 255;
+  AddB := (TintB * Veil + AddB * Tint * 0.16) * Opacity * 255;
+  Remain := 1 - Opacity;
+  ColorMix := Opacity * (1 - Veil) * (1 - Murk);
+  GreyMix := Opacity * (1 - Veil) * Murk;
+  LightMix := Veil * Opacity * 42;
+
+  Step := Max(2, Ceil(Min(Width, Height) / 160));
+  GridW := (Width - 1 + Step - 1) div Step + 1;
+  GridH := (Height - 1 + Step - 1) div Step + 1;
+  ColumnStep := (GridW - 1) / Max(1, Width - 1);
+  SetLength(FColumns, Width);
+  for X := 0 to Width - 1 do
+  begin
+    GridX := X * (GridW - 1) / Max(1, Width - 1);
+    FColumns[X].Left := Trunc(GridX);
+    FColumns[X].Right := Min(FColumns[X].Left + 1, GridW - 1);
+    FColumns[X].Fraction := GridX - FColumns[X].Left;
+  end;
+  {$IFDEF DEBUG}
+  FLastProfile.GridWidth := GridW;
+  FLastProfile.GridHeight := GridH;
+  FLastProfile.SetupDone := AquaProfileTick;
+  {$ENDIF}
+  BuildAquaUnderwaterGrid(Width, Height, GridW, GridH, Time, Settings, FUnderwaterGrid);
+  {$IFDEF DEBUG}
+  FLastProfile.SurfaceDone := AquaProfileTick;
+  {$ENDIF}
+  Row := procedure(Y: Integer)
+  var
+    X, Index, IY, RowA, RowB, A, B, C, D, Column, PreviousColumn: Integer;
+    FX, FY, GridY, UpperLight, Light, Gain, DX, DY, Shade, Grey, Coverage,
+      LeftValue, RightValue, DeltaLight, DeltaX, DeltaY: Double;
+    Pixel, Sampled: TPIXEL_RGBA;
+  begin
+    GridY := Y * (GridH - 1) / Max(1, Height - 1);
+    IY := Trunc(GridY);
+    FY := GridY - IY;
+    RowA := IY * GridW;
+    RowB := Min(IY + 1, GridH - 1) * GridW;
+    UpperLight := Brightness * (1.15 - 0.30 * Y / Max(1, Height - 1));
+    PreviousColumn := -1;
+    Light := 0; DX := 0; DY := 0;
+    DeltaLight := 0; DeltaX := 0; DeltaY := 0;
+    for X := 0 to Width - 1 do
+    begin
+      // 同じ格子セルの列では補間値が等間隔に変化する。
+      Column := FColumns[X].Left;
+      if Column <> PreviousColumn then
+      begin
+        PreviousColumn := Column;
+        FX := FColumns[X].Fraction;
+        A := RowA + Column; B := RowA + FColumns[X].Right;
+        C := RowB + Column; D := RowB + FColumns[X].Right;
+        LeftValue := Lerp(FUnderwaterGrid[A].Light, FUnderwaterGrid[C].Light, FY);
+        RightValue := Lerp(FUnderwaterGrid[B].Light, FUnderwaterGrid[D].Light, FY);
+        DeltaLight := (RightValue - LeftValue) * ColumnStep;
+        Light := Lerp(LeftValue, RightValue, FX);
+        if HasInput then
+        begin
+          LeftValue := Lerp(FUnderwaterGrid[A].DX, FUnderwaterGrid[C].DX, FY);
+          RightValue := Lerp(FUnderwaterGrid[B].DX, FUnderwaterGrid[D].DX, FY);
+          DeltaX := (RightValue - LeftValue) * ColumnStep * Opacity;
+          DX := Lerp(LeftValue, RightValue, FX) * Opacity;
+          LeftValue := Lerp(FUnderwaterGrid[A].DY, FUnderwaterGrid[C].DY, FY);
+          RightValue := Lerp(FUnderwaterGrid[B].DY, FUnderwaterGrid[D].DY, FY);
+          DeltaY := (RightValue - LeftValue) * ColumnStep * Opacity;
+          DY := Lerp(LeftValue, RightValue, FX) * Opacity;
+        end;
+      end else
+      begin
+        Light := Light + DeltaLight;
+        DX := DX + DeltaX;
+        DY := DY + DeltaY;
+      end;
+      Index := Y * Width + X;
+      if HasInput then
+      begin
+        Pixel := Source[Index];
+        if Pixel.A = 0 then
+        begin
+          Destination[Index] := Pixel;
+          Continue;
+        end;
+      end else
+        Pixel := Default(TPIXEL_RGBA);
+      if HasInput then
+      begin
+        Sampled := Pixel;
+        if (DX <> 0) or (DY <> 0) then
+        begin
+          Sampled := SampleUnderwaterColor(Source, Width, Height, X + DX, Y + DY);
+          if Sampled.A = 0 then Sampled := Pixel;
+        end;
+        Gain := 1 + UpperLight + Light * 0.66;
+        Shade := Remain + Gain * ColorMix;
+        Grey := (0.2126 * Sampled.R + 0.7152 * Sampled.G + 0.0722 * Sampled.B) * Gain * GreyMix
+          + Light * LightMix;
+        Pixel.R := ByteChannel(Sampled.R * Shade + Grey + AddR);
+        Pixel.G := ByteChannel(Sampled.G * Shade + Grey + AddG);
+        Pixel.B := ByteChannel(Sampled.B * Shade + Grey + AddB);
+      end else
+      begin
+        // 素材なしでは、水の色と明るい筋を透過の前景として返す。
+        Coverage := Saturate(0.5 * Light + 0.32 * UpperLight + Tint * 0.22);
+        Pixel.A := ColorByte(Opacity * (Veil + (1 - Veil) * Coverage));
+        if Pixel.A <> 0 then
+        begin
+          Pixel.R := ColorByte(TintR + Coverage * (0.94 - TintR));
+          Pixel.G := ColorByte(TintG + Coverage * (0.99 - TintG));
+          Pixel.B := ColorByte(TintB + Coverage * (1 - TintB));
+        end;
+      end;
+      Destination[Index] := Pixel;
+    end;
+  end;
+  RenderRows(0, Height - 1, Width * Height, 8, Row);
+  DrawAquaUnderwaterBubbles(Width, Height, Time, Opacity, Settings,
+    procedure(X, Y: Integer; Coverage: Double)
+    var
+      Index: Integer;
+      Mark: TPIXEL_RGBA;
+    begin
+      Index := Y * Width + X;
+      if HasInput and (Destination[Index].A = 0) then Exit;
+      Mark.A := ColorByte(Coverage);
+      if Mark.A = 0 then Exit;
+      Mark.R := 211; Mark.G := 245; Mark.B := 254;
+      Destination[Index] := BlendEffectPixel(Destination[Index], Mark, HasInput);
+    end);
+end;
+
 procedure TAquaRenderer.CompositeProjected(const Input: TAquaPixels;
   Width, Height, GridW, GridH: Integer; Opacity: Double; const Projection: TAquaProjection;
   Mode: TAquaDisplayMode; Shape: TAquaShape; NeedsInputMask, KeepOilGrid, PreserveInputAlpha: Boolean;
@@ -719,6 +923,11 @@ begin
   end;
   HasInput := Length(Input) = Width * Height;
   SetLength(Output, Width * Height);
+  if Settings.Style = astUnderwater then
+  begin
+    CompositeUnderwater(Input, Width, Height, Time, Settings, ClipToInput, Output);
+    Exit;
+  end;
   if Settings.Shape in [asRain, asSnow] then
   begin
     {$IFDEF DEBUG}

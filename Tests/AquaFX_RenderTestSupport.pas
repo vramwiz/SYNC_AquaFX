@@ -8,10 +8,12 @@
 interface
 
 uses
-  AquaFX_Renderer;
+  AviUtl2FilterTypes, AquaFX_Renderer;
 
 // Conditionが偽なら、失敗の理由をMessage_に含む例外を送出する。
 procedure Check(Condition: Boolean; const Message_: string);
+// AUF2所有の標準項目をnil終端のリストから探す。取得した項目はモジュールの読込み中だけ有効。
+function FindItem(Table: PFILTER_PLUGIN_TABLE; const Name, Kind: string): Pointer;
 // 借用した二つのストレートRGBA配列を、透明画素のRGBを含めて比較する。
 function Same(const A, B: TAquaPixels): Boolean;
 // Width/Heightはピクセル。PixelsのWidth*Height要素をストレートRGBAでPathへ書く。
@@ -21,11 +23,26 @@ procedure SaveRenderTestPNG(const Pixels: TAquaPixels; Width, Height: Integer; c
 implementation
 
 uses
-  System.SysUtils, Vcl.Imaging.pngimage, AviUtl2FilterTypes;
+  System.SysUtils, Vcl.Imaging.pngimage;
 
 procedure Check(Condition: Boolean; const Message_: string);
 begin
   if not Condition then raise Exception.Create(Message_);
+end;
+
+function FindItem(Table: PFILTER_PLUGIN_TABLE; const Name, Kind: string): Pointer;
+var
+  Items: PPointer;
+  Header: PFILTER_ITEM_STRING;
+begin
+  Items := PPointer(Table^.Items);
+  while Items^ <> nil do
+  begin
+    Header := PFILTER_ITEM_STRING(Items^);
+    if (string(Header^.Name) = Name) and (string(Header^.ItemType) = Kind) then Exit(Items^);
+    Inc(Items);
+  end;
+  raise Exception.Create('Missing standard item: ' + Name);
 end;
 
 function Same(const A, B: TAquaPixels): Boolean;

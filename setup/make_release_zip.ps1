@@ -32,7 +32,6 @@ $tempBase = Join-Path $PSScriptRoot ('.release-' + [guid]::NewGuid().ToString('N
 $tempPlugin = "$tempBase-plugin.tmp"
 $tempZip = "$tempBase-zip.tmp"
 $tempCatalog = "$tempBase-catalog.tmp"
-$tempNotices = "$tempBase-notices.tmp"
 $catalogBackup = "$tempBase-previous-catalog.tmp"
 
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
@@ -64,12 +63,12 @@ try {
     if (@($entry.version).Count -eq 0) { throw 'The catalog must contain a release version.' }
     $version = $catalog[0].version[-1]
     $releaseDate = [datetime]::MinValue
-    if ([string]::IsNullOrWhiteSpace($version.version) -or
+    if ($version.version -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+$' -or
         @($entry.version | Where-Object version -ceq $version.version).Count -ne 1 -or
         -not [datetime]::TryParseExact($version.release_date, 'yyyy-MM-dd',
             [Globalization.CultureInfo]::InvariantCulture,
             [Globalization.DateTimeStyles]::None, [ref]$releaseDate)) {
-        throw 'The last catalog version must have a unique name and a valid yyyy-MM-dd release date.'
+        throw 'The last catalog version must be a unique vMAJOR.MINOR.PATCH with a valid yyyy-MM-dd release date.'
     }
     $pluginEntry = @($version.file | Where-Object path -ceq "{pluginsDir}/$packageName/$pluginName")
     if (@($version.file).Count -ne 1 -or $pluginEntry.Count -ne 1) {
@@ -80,8 +79,14 @@ try {
         throw 'The AUF2 XXH3_128 must be empty or contain exactly 32 hexadecimal digits.'
     }
 
-    # Hash the same AUF2 bytes that will go into the ZIP.
+    # ZIPへ入れるファイルを固定し、版と構成を照合してから同じバイト列のハッシュを求める。
     Copy-Item -LiteralPath $pluginPath -Destination $tempPlugin
+    $pluginVersion = [Diagnostics.FileVersionInfo]::GetVersionInfo($tempPlugin)
+    if ($pluginVersion.ProductName -cne $packageName -or
+        $pluginVersion.OriginalFilename -cne $pluginName -or
+        ('v' + $pluginVersion.ProductVersion) -cne $version.version -or $pluginVersion.IsDebug) {
+        throw "Package an unmodified Win64 Release $($version.version) of $pluginName. The selected file has ProductVersion '$($pluginVersion.ProductVersion)' and IsDebug=$($pluginVersion.IsDebug): $pluginPath"
+    }
     $hashOutput = & $XxhsumPath -H128 --tag $tempPlugin
     if ($LASTEXITCODE -ne 0 -or ($hashOutput -join "`n") -notmatch ' = ([0-9a-f]{32})\s*\z') {
         throw 'Could not calculate the AUF2 XXH3-128 hash.'
@@ -92,12 +97,9 @@ try {
         $pluginName = $tempPlugin
         'README.md' = Join-Path $PSScriptRoot 'README.md'
         'LICENSE' = Join-Path $projectDir 'LICENSE'
-        'THIRD_PARTY_NOTICES.md' = $tempNotices
+        'THIRD_PARTY_NOTICES.md' = Join-Path $projectDir 'THIRD_PARTY_NOTICES.md'
         'ThirdParty/LICENSE.AviUtl2-SDK.txt' = Join-Path $projectDir 'ThirdParty\LICENSE.AviUtl2-SDK.txt'
     }
-    # 開発用と配布用で同じライセンス配置を使用する。
-    $notices = [IO.File]::ReadAllText((Join-Path $projectDir 'THIRD_PARTY_NOTICES.md'))
-    [IO.File]::WriteAllText($tempNotices, $notices, [Text.UTF8Encoding]::new($false))
     foreach ($file in $packageFiles.Values) {
         if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Package file not found: $file" }
     }
@@ -124,9 +126,18 @@ try {
         throw 'Catalog changed during packaging. Run the batch again.'
     }
     if ($pluginEntry[0].XXH3_128 -cne $hash) {
+        # 末尾のハッシュだけを置換し、以前のバージョンや整形を保つ。
+        $digestFields = [regex]::Matches($catalogSource, '"XXH3_128"\s*:\s*"(?<digest>(?:[0-9a-fA-F]{32})?)"')
+        if ($digestFields.Count -eq 0) { throw 'The catalog XXH3_128 field could not be located.' }
+        $digest = $digestFields[$digestFields.Count - 1].Groups['digest']
+        $updatedCatalog = $catalogSource.Remove($digest.Index, $digest.Length).Insert($digest.Index, $hash)
         $pluginEntry[0].XXH3_128 = $hash
-        $json = ConvertTo-Json -InputObject $catalog -Depth 12
-        [IO.File]::WriteAllText($tempCatalog, $json + [Environment]::NewLine, [Text.UTF8Encoding]::new($false))
+        $parsedUpdate = [object[]]($updatedCatalog | ConvertFrom-Json)
+        if ((ConvertTo-Json -InputObject $parsedUpdate -Depth 12 -Compress) -cne
+            (ConvertTo-Json -InputObject $catalog -Depth 12 -Compress)) {
+            throw 'The catalog XXH3_128 update did not match the last release entry.'
+        }
+        [IO.File]::WriteAllText($tempCatalog, $updatedCatalog, [Text.UTF8Encoding]::new($false))
         [IO.File]::Replace($tempCatalog, $catalogPath, $catalogBackup)
     }
     try {
@@ -144,7 +155,7 @@ try {
 finally {
     if ($ownsLock) { $lock.ReleaseMutex() }
     $lock.Dispose()
-    foreach ($tempPath in @($tempPlugin, $tempZip, $tempCatalog, $tempNotices)) {
+    foreach ($tempPath in @($tempPlugin, $tempZip, $tempCatalog)) {
         [IO.File]::Delete($tempPath)
     }
 }

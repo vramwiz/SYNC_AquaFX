@@ -17,6 +17,7 @@ uses
   AquaFX_Flush in '..\Source\Common\AquaFX_Flush.pas',
   AquaFX_Weather in '..\Source\Common\AquaFX_Weather.pas',
   AquaFX_WaterDepth in '..\Source\Common\AquaFX_WaterDepth.pas',
+  AquaFX_Underwater in '..\Source\Common\AquaFX_Underwater.pas',
   AquaFX_OilSurface in '..\Source\Common\AquaFX_OilSurface.pas',
   AquaFX_Projection in '..\Source\Common\AquaFX_Projection.pas',
   AquaFX_Flow in '..\Source\Common\AquaFX_Flow.pas',
@@ -24,6 +25,7 @@ uses
   AquaFX_Shore in '..\Source\Common\AquaFX_Shore.pas',
   AquaFX_Renderer in '..\Source\Common\AquaFX_Renderer.pas',
   AquaFX_RenderTestSupport in 'AquaFX_RenderTestSupport.pas',
+  AquaFX_UnderwaterTests in 'AquaFX_UnderwaterTests.pas',
   AquaFX_RenderCoreTests in 'AquaFX_RenderCoreTests.pas';
 
 type
@@ -63,23 +65,6 @@ function AcceptItem(Obj: OBJECT_HANDLE; Effect, Item: PWideChar;
 begin
   Result := (Obj = Pointer(1234)) and (string(Effect) = '水面演出:2') and
     (Item <> nil) and (Value <> nil);
-end;
-
-function FindItem(Table: PFILTER_PLUGIN_TABLE; const Name, Kind: string): Pointer;
-var
-  Items: PPointer;
-  Header: PFILTER_ITEM_STRING;
-  I: Integer;
-begin
-  Items := PPointer(Table^.Items);
-  for I := 0 to 98 do
-  begin
-    if Items^ = nil then Break;
-    Header := PFILTER_ITEM_STRING(Items^);
-    if (string(Header^.Name) = Name) and (string(Header^.ItemType) = Kind) then Exit(Items^);
-    Inc(Items);
-  end;
-  raise Exception.Create('Missing standard item: ' + Name);
 end;
 
 procedure SetComponents(Table: PFILTER_PLUGIN_TABLE; Components: TAquaComponents);
@@ -1012,6 +997,8 @@ begin
       Inc(Choice);
     end;
     Check(Choice^.Name = nil, 'Display mode must contain exactly three choices');
+    Check(PFILTER_ITEM_SELECT(FindItem(Table, '表示スタイル', 'select'))^.Value =
+      Ord(astNormal), 'Default style must be normal');
     for Component := Low(TAquaComponent) to High(TAquaComponent) do
     begin
       GroupItem := FindItem(Table, ComponentGroups[Component], 'group');
@@ -1096,6 +1083,20 @@ begin
       VerifyNativeShore(Table, Video);
       VerifyNativeDrain(Table, Video);
       VerifyNativeWaterDepth(Table, Video);
+      VerifyNativeUnderwater(Table,
+        function(const Input: TAquaPixels; W, H: Integer; Time: Double; FilterObject: Boolean): TAquaPixels
+        begin
+          HostInput := Input;
+          Video.GetImageData := nil;
+          if Length(Input) <> 0 then Video.GetImageData := GetImage;
+          Obj.Width := W; Obj.Height := H; Obj.Time := Time;
+          Obj.Flag := 0;
+          if FilterObject then Obj.Flag := OBJECT_FLAG_FILTER_OBJECT;
+          SetCount := 0;
+          Check((Table^.Func_Proc_Video(@Video) = 1) and (SetCount = 1) and
+            (CaptureWidth = W) and (CaptureHeight = H), 'Underwater callback frame size');
+          Result := Copy(Captured);
+        end, ImageDirectory);
       Video.Object_ := nil;
       Check(Table^.Func_Proc_Video(@Video) = 1, 'Invalid callback handling');
     finally

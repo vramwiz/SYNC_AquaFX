@@ -24,14 +24,15 @@ uses
   AviUtl2FilterTypes, PluginFilterTable;
 
 type
-  TAquaSelect = (slPreset, slDisplayMode, slShape);
+  TAquaSelect = (slPreset, slDisplayMode, slShape, slStyle);
 
 var
   Selects: array[TAquaSelect] of TFILTER_ITEM_SELECT;
   Options: array[TAquaSelect, 0..AQUA_PRESET_COUNT] of TFILTER_ITEM_SELECT_ITEM;
   Tracks: array[TAquaTrack] of TFILTER_ITEM_TRACK;
   Checks: array[TAquaComponent] of TFILTER_ITEM_CHECK;
-  LiquidColor, OilColor: TFILTER_ITEM_COLOR;
+  LiquidColor, OilColor, UnderwaterColor: TFILTER_ITEM_COLOR;
+  UnderwaterRain, UnderwaterBubbles: TFILTER_ITEM_CHECK;
   SettingsButton: TFILTER_ITEM_BUTTON;
   SurfaceGroup, SurfaceGroupEnd: TFILTER_ITEM_GROUP;
   WaveGroup, WaveGroupEnd: TFILTER_ITEM_GROUP;
@@ -43,6 +44,12 @@ var
   FlushGroup, FlushGroupEnd: TFILTER_ITEM_GROUP;
   WeatherGroup, WeatherGroupEnd: TFILTER_ITEM_GROUP;
   WaterDepthGroup, WaterDepthGroupEnd: TFILTER_ITEM_GROUP;
+  UnderwaterLookGroup, UnderwaterLookGroupEnd: TFILTER_ITEM_GROUP;
+  UnderwaterSwayGroup, UnderwaterSwayGroupEnd: TFILTER_ITEM_GROUP;
+  UnderwaterWaveGroup, UnderwaterWaveGroupEnd: TFILTER_ITEM_GROUP;
+  RefractionGroup, RefractionGroupEnd: TFILTER_ITEM_GROUP;
+  ImpactGroup, ImpactGroupEnd: TFILTER_ITEM_GROUP;
+  UnderwaterBubbleGroup, UnderwaterBubbleGroupEnd: TFILTER_ITEM_GROUP;
 
 // EditとObjをボタン呼出中に借用し、Effectで指定したエフェクトの標準項目を保存値として更新する。
 // 表示モード・配置・シードは利用者の調整を保つ。失敗はデバッグ出力へ記録する。
@@ -62,6 +69,20 @@ var
       raise EInvalidOp.CreateFmt('Preset item could not be set: %s', [string(Name)]);
   end;
 
+  procedure SetColor(var Color: TFILTER_ITEM_COLOR; RGB: Cardinal);
+  begin
+    SetItem(Color.Name, UTF8String(IntToHex(RGB, 6)));
+    Color.R := Byte((RGB shr 16) and $FF);
+    Color.G := Byte((RGB shr 8) and $FF);
+    Color.B := Byte(RGB and $FF);
+  end;
+
+  procedure SetCheck(var Check: TFILTER_ITEM_CHECK; Enabled: Boolean);
+  begin
+    SetItem(Check.Name, UTF8String(IntToStr(Ord(Enabled))));
+    Check.Value := Ord(Enabled);
+  end;
+
 begin
   if (Edit = nil) or (Obj = nil) or (Effect = nil) then Exit;
   if not Assigned(Edit^.SetObjectItemValue) then Exit;
@@ -74,21 +95,11 @@ begin
     // 選択項目の編集APIは数値IDではなく、保存形式と同じ選択肢名を受け取る。
     SetItem(Selects[slShape].Name, UTF8String(AQUA_SHAPE_NAMES[Preset.Shape]));
     Selects[slShape].Value := Ord(Preset.Shape);
-    SetItem(LiquidColor.Name, UTF8String(IntToHex(Preset.ColorRGB, 6)));
-    LiquidColor.R := Byte((Preset.ColorRGB shr 16) and $FF);
-    LiquidColor.G := Byte((Preset.ColorRGB shr 8) and $FF);
-    LiquidColor.B := Byte(Preset.ColorRGB and $FF);
-    SetItem(OilColor.Name, UTF8String(IntToHex(Preset.OilColorRGB, 6)));
-    OilColor.R := Byte((Preset.OilColorRGB shr 16) and $FF);
-    OilColor.G := Byte((Preset.OilColorRGB shr 8) and $FF);
-    OilColor.B := Byte(Preset.OilColorRGB and $FF);
+    SetColor(LiquidColor, Preset.ColorRGB);
+    SetColor(OilColor, Preset.OilColorRGB);
 
     for Component := Low(TAquaComponent) to High(TAquaComponent) do
-    begin
-      Text := UTF8String(IntToStr(Ord(Component in Preset.Components)));
-      SetItem(Checks[Component].Name, Text);
-      Checks[Component].Value := Ord(Component in Preset.Components);
-    end;
+      SetCheck(Checks[Component], Component in Preset.Components);
 
     for Track := Low(TAquaTrack) to High(TAquaTrack) do
     begin
@@ -99,6 +110,11 @@ begin
       SetItem(Tracks[Track].Name, Text);
       Tracks[Track].Value := Preset.Tracks[Track];
     end;
+    SetColor(UnderwaterColor, Preset.UnderwaterColorRGB);
+    SetCheck(UnderwaterRain, Preset.UnderwaterRain);
+    SetCheck(UnderwaterBubbles, Preset.UnderwaterBubbles);
+    SetItem(Selects[slStyle].Name, UTF8String(AQUA_STYLE_NAMES[Preset.Style]));
+    Selects[slStyle].Value := Ord(Preset.Style);
   except
     on E: Exception do
       OutputDebugString(PWideChar('SYNC_AquaFX settings: ' + E.Message));
@@ -125,6 +141,17 @@ procedure RegisterAquaFXParameters;
 var
   Settings: TAquaSettings;
   Track: TAquaTrack;
+
+  procedure AddTrackRange(First, Last: TAquaTrack);
+  var
+    Entry: TAquaTrack;
+  begin
+    for Entry := First to Last do
+      AddTrack(Tracks[Entry], AQUA_TRACK_DEFINITIONS[Entry].Name,
+        Settings.Tracks[Entry], AQUA_TRACK_DEFINITIONS[Entry].MinValue,
+        AQUA_TRACK_DEFINITIONS[Entry].MaxValue, AQUA_TRACK_DEFINITIONS[Entry].Step);
+  end;
+
 begin
   Settings := AquaPresetSettings(apSea);
 
@@ -218,6 +245,30 @@ begin
       Settings.Tracks[Track], AQUA_TRACK_DEFINITIONS[Track].MinValue,
       AQUA_TRACK_DEFINITIONS[Track].MaxValue, AQUA_TRACK_DEFINITIONS[Track].Step);
   AddGroup(WaterDepthGroupEnd, '', 1);
+
+  RegisterSelect(slStyle, '表示スタイル', AQUA_STYLE_NAMES, Ord(astNormal));
+  AddGroup(UnderwaterLookGroup, '下から見る水の見た目', 0);
+  AddColor(UnderwaterColor, '水に加算する色', Byte(Settings.UnderwaterColorRGB and $FF),
+    Byte((Settings.UnderwaterColorRGB shr 8) and $FF), Byte((Settings.UnderwaterColorRGB shr 16) and $FF));
+  AddTrackRange(atUnderwaterTransparency, atUnderwaterTint);
+  AddGroup(UnderwaterLookGroupEnd, '', 1);
+  AddGroup(UnderwaterSwayGroup, '下から見る揺れ', 0);
+  AddTrackRange(atSwayStrength, atSwayRise);
+  AddGroup(UnderwaterSwayGroupEnd, '', 1);
+  AddGroup(UnderwaterWaveGroup, '下から見る波', 0);
+  AddTrackRange(atUnderwaterWaveSize, atUnderwaterWaveRandom);
+  AddGroup(UnderwaterWaveGroupEnd, '', 1);
+  AddGroup(RefractionGroup, '下から見る屈折・歪み', 0);
+  AddTrackRange(atRefractionStrength, atRefractionRange);
+  AddGroup(RefractionGroupEnd, '', 1);
+  AddGroup(ImpactGroup, '下から見る雨粒・波紋', 0);
+  AddCheck(UnderwaterRain, '雨の有無', Ord(Settings.UnderwaterRain));
+  AddTrackRange(atImpactRate, atImpactRandom);
+  AddGroup(ImpactGroupEnd, '', 1);
+  AddGroup(UnderwaterBubbleGroup, '下から見る気泡', 0);
+  AddCheck(UnderwaterBubbles, '気泡の有無', Ord(Settings.UnderwaterBubbles));
+  AddTrackRange(atUnderwaterBubbles, atUnderwaterBubbleRandom);
+  AddGroup(UnderwaterBubbleGroupEnd, '', 1);
 end;
 
 function ReadAquaFXSettings: TAquaSettings;
@@ -229,12 +280,18 @@ begin
   Result := AquaPresetSettings(apSea);
   Result.DisplayMode := TAquaDisplayMode(EnsureRange(Selects[slDisplayMode].Value,
     Ord(adBackground), Ord(adEffectsOnly)));
+  Result.Style := TAquaStyle(EnsureRange(Selects[slStyle].Value,
+    Ord(Low(TAquaStyle)), Ord(High(TAquaStyle))));
   Result.Shape := TAquaShape(EnsureRange(Selects[slShape].Value,
     Ord(Low(TAquaShape)), Ord(High(TAquaShape))));
   Result.ColorRGB := (Cardinal(LiquidColor.R) shl 16) or
     (Cardinal(LiquidColor.G) shl 8) or Cardinal(LiquidColor.B);
   Result.OilColorRGB := (Cardinal(OilColor.R) shl 16) or
     (Cardinal(OilColor.G) shl 8) or Cardinal(OilColor.B);
+  Result.UnderwaterColorRGB := (Cardinal(UnderwaterColor.R) shl 16) or
+    (Cardinal(UnderwaterColor.G) shl 8) or Cardinal(UnderwaterColor.B);
+  Result.UnderwaterRain := UnderwaterRain.Value <> 0;
+  Result.UnderwaterBubbles := UnderwaterBubbles.Value <> 0;
   Result.Components := [];
   for Component := Low(TAquaComponent) to High(TAquaComponent) do
     if Checks[Component].Value <> 0 then Include(Result.Components, Component);

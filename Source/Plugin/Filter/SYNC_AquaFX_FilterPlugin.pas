@@ -106,12 +106,16 @@ begin
     {$IFDEF DEBUG}Profile.InputDone := AquaProfileTick;{$ENDIF}
     Settings := ReadAquaFXSettings;
     // 素材なしで「背景」の画像形状を使う場合、内蔵の水面に外部のアルファは不要。
-    if FilterObject and (Settings.DisplayMode = adBackground) and (Settings.Shape = asImage) and
+    if FilterObject and ((Settings.Style = astUnderwater) or
+      ((Settings.DisplayMode = adBackground) and (Settings.Shape = asImage))) and
       not HasVisiblePixels(FInput) then
-      Settings.Shape := asPlane;
+    begin
+      if Settings.Style = astUnderwater then SetLength(FInput, 0)
+      else Settings.Shape := asPlane;
+    end;
     HostImage := Default(TOBJECT_IMAGE_PARAM);
     // 標準描画の値は描画時点で読み取る。借用ポインターを保持せず、ホストの回転も変更しない。
-    if (not FilterObject) and AquaWaterDepthEnabled(Settings) and
+    if (not FilterObject) and (Settings.Style = astNormal) and AquaWaterDepthEnabled(Settings) and
       Assigned(Video^.GetOutputImageParam) then
       if Video^.GetOutputImageParam(nil, 0, @HostImage, SizeOf(HostImage)) = 0 then
         HostImage := Default(TOBJECT_IMAGE_PARAM);
@@ -170,7 +174,7 @@ begin
   if not PluginTableInitialized then
   begin
     SetupPluginTable(FILTER_FLAG_VIDEO or FILTER_FLAG_FILTER or FILTER_FLAG_USERDATA,
-      EFFECT_NAME, EFFECT_GROUP, '水面演出 / SYNC_AquaFX v1.0.2', AquaFXProcVideo, nil);
+      EFFECT_NAME, EFFECT_GROUP, '水面演出 / SYNC_AquaFX v1.0.3', AquaFXProcVideo, nil);
     RegisterAquaFXParameters;
     GetPluginTable^.Func_Create := AquaFXCreate;
     GetPluginTable^.Func_Destroy := AquaFXDestroy;

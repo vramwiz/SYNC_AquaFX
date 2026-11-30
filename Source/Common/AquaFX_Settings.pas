@@ -13,13 +13,15 @@ type
   // 先頭3値は保存する表示モード。末尾3値は画像合成で使う内部の描画経路。
   TAquaDisplayMode = (adBackground, adImage, adEffectsOnly, adOilOverlay, adWaveOverlay,
     adWaterOverlay);
+  TAquaStyle = (astNormal, astUnderwater);
   TAquaComponent = (acSurface, acWaves, acOil);
   TAquaComponents = set of TAquaComponent;
   TAquaShape = (asPlane, asRectangle, asEllipse, asImage, asShore,
     asRoundedRectangle, asFlush, asRain, asSnow);
   TAquaPreset = (apSea, apCoast, apRiver, apPond, apLake, apPuddle,
     apBath, apPool, apRamen, apMiso, apMilk, apCoffee, apOil, apMagic, apVortex,
-    apDropRipples, apShore, apDrain, apFlush, apRain, apSnow, apShallowPool);
+    apDropRipples, apShore, apDrain, apFlush, apRain, apSnow, apShallowPool,
+    apUnderwater);
   TAquaTrack = (atWaveStrength, atWaveSpeed, atWaveDetail,
     atFlowDirection, atFlowSpeed, atRippleAmount, atRippleSize,
     atRippleSpeed, atViscosity, atReflection, atHighlight, atFoam,
@@ -33,7 +35,16 @@ type
     atVortexCenterX, atVortexCenterY, atVortexDepth, atVortexPull, atDrainAmount,
     atCornerRoundness, atFlushAmount, atFlushWidth, atFlushStop,
     atWeatherAmount, atWeatherSpeed, atWeatherWind, atRainPuddles,
-    atWaveRelief, atWaterDepth, atCaustics, atBubbles);
+    atWaveRelief, atWaterDepth, atCaustics, atBubbles,
+    atUnderwaterTransparency, atUnderwaterBrightness, atUnderwaterTurbidity, atUnderwaterTint,
+    atSwayStrength, atSwaySpeed, atSwayDetail, atSwayDirection, atSwayRise,
+    atUnderwaterWaveSize, atUnderwaterWaveCount, atUnderwaterWaveSpeed,
+    atUnderwaterWaveSpread, atUnderwaterWaveRandom,
+    atRefractionStrength, atRefractionDetail, atRefractionSpeed, atRefractionRange,
+    atImpactRate, atImpactSize, atImpactRippleSize, atImpactRippleSpeed,
+    atImpactRippleLife, atImpactRandom,
+    atUnderwaterBubbles, atUnderwaterBubbleSize, atUnderwaterBubbleSpeed,
+    atUnderwaterBubbleRandom);
 
   TAquaTrackDefinition = record
     Name: PWideChar;
@@ -42,10 +53,13 @@ type
 
   TAquaSettings = record
     DisplayMode: TAquaDisplayMode;
+    Style: TAquaStyle;
     Components: TAquaComponents;
     Shape: TAquaShape;
     ColorRGB: Cardinal; // $RRGGBB
     OilColorRGB: Cardinal; // 下地とは独立した浮遊油膜の色。
+    UnderwaterColorRGB: Cardinal; // 下から見た水の加算色。
+    UnderwaterRain, UnderwaterBubbles: Boolean;
     Tracks: array[TAquaTrack] of Double;
   end;
 
@@ -57,9 +71,11 @@ const
   AQUA_PRESET_NAMES: array[TAquaPreset] of PWideChar = (
     '海', '海岸', '川', '池', '湖', '水たまり', 'お風呂', 'プール',
     'ラーメンスープ', '味噌汁', '牛乳', 'コーヒー', '油', '魔法液体', '渦', '落水の波紋',
-    '海岸の寄せ返し', '栓を抜く', 'トイレの水を流す', '雨', '雪', '浅いプール');
+    '海岸の寄せ返し', '栓を抜く', 'トイレの水を流す', '雨', '雪', '浅いプール',
+    '水中から見上げる');
   AQUA_DISPLAY_NAMES: array[adBackground..adEffectsOnly] of PWideChar = (
     '背景', 'なし', 'エフェクト');
+  AQUA_STYLE_NAMES: array[TAquaStyle] of PWideChar = ('通常', '下から');
   AQUA_COMPONENT_NAMES: array[TAquaComponent] of PWideChar = (
     '水面色を重ねる', '波表示', '油膜表示');
   AQUA_SHAPE_NAMES: array[TAquaShape] of PWideChar = (
@@ -124,7 +140,35 @@ const
     (Name: '波の高さ'; MinValue: 0; MaxValue: 100; Step: 1),
     (Name: '水深'; MinValue: 0; MaxValue: 100; Step: 1),
     (Name: '水底の光'; MinValue: 0; MaxValue: 100; Step: 1),
-    (Name: '気泡の量'; MinValue: 0; MaxValue: 100; Step: 1));
+    (Name: '気泡の量'; MinValue: 0; MaxValue: 100; Step: 1),
+    (Name: '水の透明度'; MinValue: 0; MaxValue: 100; Step: 1),
+    (Name: '水の明るさ'; MinValue: -100; MaxValue: 100; Step: 1),
+    (Name: '水の濁り量'; MinValue: 0; MaxValue: 100; Step: 1),
+    (Name: '水の色の濃さ'; MinValue: 0; MaxValue: 100; Step: 1),
+    (Name: '揺れの強さ'; MinValue: 0; MaxValue: 100; Step: 1),
+    (Name: '揺れの速度'; MinValue: 0; MaxValue: 200; Step: 1),
+    (Name: '揺れの細かさ'; MinValue: 0; MaxValue: 100; Step: 1),
+    (Name: '揺れの方向性'; MinValue: -360; MaxValue: 360; Step: 0.1),
+    (Name: '水面の上下動の強さ'; MinValue: 0; MaxValue: 100; Step: 1),
+    (Name: '波の大きさ'; MinValue: 0; MaxValue: 100; Step: 1),
+    (Name: '波の数'; MinValue: 0; MaxValue: 8; Step: 1),
+    (Name: '水面波の速度'; MinValue: 0; MaxValue: 200; Step: 1),
+    (Name: '波の広がり'; MinValue: 0; MaxValue: 100; Step: 1),
+    (Name: '波のランダム性'; MinValue: 0; MaxValue: 100; Step: 1),
+    (Name: '屈折・歪みの強さ'; MinValue: 0; MaxValue: 100; Step: 1),
+    (Name: '歪みの細かさ'; MinValue: 0; MaxValue: 100; Step: 1),
+    (Name: '歪みの追従速度'; MinValue: 0; MaxValue: 200; Step: 1),
+    (Name: '歪み範囲'; MinValue: 0; MaxValue: 100; Step: 1),
+    (Name: '雨粒の頻度'; MinValue: 0; MaxValue: 100; Step: 1),
+    (Name: '雨粒の大きさ'; MinValue: 0; MaxValue: 100; Step: 1),
+    (Name: '着水波紋の大きさ'; MinValue: 0; MaxValue: 100; Step: 1),
+    (Name: '着水波紋の広がる速度'; MinValue: 0; MaxValue: 200; Step: 1),
+    (Name: '着水波紋の持続時間'; MinValue: 0.1; MaxValue: 4; Step: 0.01),
+    (Name: '雨のランダム性'; MinValue: 0; MaxValue: 100; Step: 1),
+    (Name: '水中の気泡の量'; MinValue: 0; MaxValue: 100; Step: 1),
+    (Name: '水中の気泡の大きさ'; MinValue: 0; MaxValue: 100; Step: 1),
+    (Name: '水中の気泡の上昇速度'; MinValue: 0; MaxValue: 200; Step: 1),
+    (Name: '水中の気泡のランダム性'; MinValue: 0; MaxValue: 100; Step: 1));
 
 // Presetの識別値から初期設定一式を返す。ホストの保存値を変更する処理は適用側が担当する。
 function AquaPresetSettings(Preset: TAquaPreset): TAquaSettings;
@@ -170,6 +214,7 @@ begin
   Result.Shape := asPlane;
   Result.ColorRGB := $18669B;
   Result.OilColorRGB := $E5B64A;
+  Result.UnderwaterColorRGB := $2AA4C5;
   Result.Tracks[atWaveStrength] := 55;
   Result.Tracks[atWaveSpeed] := 1;
   Result.Tracks[atWaveDetail] := 45;
@@ -201,6 +246,35 @@ begin
   Result.Tracks[atFlushWidth] := 65;
   Result.Tracks[atFlushStop] := 65;
   Result.Tracks[atWeatherSpeed] := 100;
+  // スタイルの手動選択でも調整を始められるよう、水中用の初期値を登録する。
+  Result.Tracks[atUnderwaterTransparency] := 94;
+  Result.Tracks[atUnderwaterBrightness] := 6;
+  Result.Tracks[atUnderwaterTurbidity] := 5;
+  Result.Tracks[atUnderwaterTint] := 25;
+  Result.Tracks[atSwayStrength] := 40;
+  Result.Tracks[atSwaySpeed] := 75;
+  Result.Tracks[atSwayDetail] := 30;
+  Result.Tracks[atSwayDirection] := 32;
+  Result.Tracks[atSwayRise] := 24;
+  Result.Tracks[atUnderwaterWaveSize] := 36;
+  Result.Tracks[atUnderwaterWaveCount] := 4;
+  Result.Tracks[atUnderwaterWaveSpeed] := 80;
+  Result.Tracks[atUnderwaterWaveSpread] := 62;
+  Result.Tracks[atUnderwaterWaveRandom] := 55;
+  Result.Tracks[atRefractionStrength] := 32;
+  Result.Tracks[atRefractionDetail] := 38;
+  Result.Tracks[atRefractionSpeed] := 85;
+  Result.Tracks[atRefractionRange] := 100;
+  Result.Tracks[atImpactRate] := 32;
+  Result.Tracks[atImpactSize] := 32;
+  Result.Tracks[atImpactRippleSize] := 45;
+  Result.Tracks[atImpactRippleSpeed] := 100;
+  Result.Tracks[atImpactRippleLife] := 0.95;
+  Result.Tracks[atImpactRandom] := 80;
+  Result.Tracks[atUnderwaterBubbles] := 18;
+  Result.Tracks[atUnderwaterBubbleSize] := 30;
+  Result.Tracks[atUnderwaterBubbleSpeed] := 85;
+  Result.Tracks[atUnderwaterBubbleRandom] := 75;
 
   // 器の液体は楕円・俯瞰を基準にする。
   if Preset in [apRamen, apMiso, apMilk, apCoffee, apOil, apMagic] then
@@ -516,6 +590,11 @@ begin
         Result.Tracks[atWaterDepth] := 55;
         Result.Tracks[atCaustics] := 52;
         Result.Tracks[atBubbles] := 55;
+      end;
+    apUnderwater:
+      begin
+        Result.Style := astUnderwater;
+        Result.UnderwaterBubbles := True;
       end;
   end;
 end;
