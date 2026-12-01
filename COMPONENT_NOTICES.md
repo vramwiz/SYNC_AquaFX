@@ -2,16 +2,9 @@
 
 水面演出（SYNC_AquaFX）: Copyright (c) 2026 VRAMの魔術師
 
-本体のソースコードは参考元と同じ GNU General Public License v3.0（GPL-3.0-only）です。全文は [LICENSE](LICENSE) を参照してください。SDK 由来の定義については、次の MIT ライセンスの表示も同梱します。
+本体のソースコードは参考元と同じ GNU General Public License v3.0（GPL-3.0-only）です。全文は [LICENSE](LICENSE) を参照してください。
 
-## AviUtl ExEdit2 Plugin SDK
-
-- 著作権: Copyright (c) 2025 Kenkun
-- ライセンス: MIT
-- 対象: `Source/Lib/AviUtl2FilterTypes.pas` に移植した SDK 型定義、コールバックと編集 API の ABI 定義。
-- ライセンス全文: [ThirdParty/LICENSE.AviUtl2-SDK.txt](ThirdParty/LICENSE.AviUtl2-SDK.txt)
-
-SDK ヘッダーを参照して Delphi の宣言へ移植しています。SDK の著作権表示と MIT ライセンス全文は、ソースと配布 ZIP の双方に同梱します。
+AviUtl2との接続には、VRAMの魔術師が作成したDelphi用SDKを使用しています。
 
 ## 継承元
 

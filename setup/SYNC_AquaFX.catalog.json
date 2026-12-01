@@ -63,11 +63,7 @@
         },
         {
           "action": "delete",
-          "path": "{pluginsDir}/SYNC_AquaFX/THIRD_PARTY_NOTICES.md"
-        },
-        {
-          "action": "delete",
-          "path": "{pluginsDir}/SYNC_AquaFX/ThirdParty/LICENSE.AviUtl2-SDK.txt"
+          "path": "{pluginsDir}/SYNC_AquaFX/COMPONENT_NOTICES.md"
         }
       ]
     },

@@ -19,7 +19,7 @@
 3. 中の `SYNC_AquaFX` フォルダーを AviUtl2 の `Plugin` フォルダーへコピーします。標準の配置先は `C:\ProgramData\aviutl2\Plugin\SYNC_AquaFX` です。
 4. AviUtl2 を起動し、画像オブジェクトまたはフィルタオブジェクトへ「SYNC」グループの「水面演出」を追加します。
 
-本体は `SYNC_AquaFX.auf2` の1つです。README・LICENSE・THIRD_PARTY_NOTICES.md・ThirdParty 内の SDK ライセンスも一緒に配置してください。更新も同じ場所へ上書きします。アンインストール時は AviUtl2 を終了し、同梱の5ファイルを削除します。
+本体は `SYNC_AquaFX.auf2` の1つです。README・LICENSE・COMPONENT_NOTICES.mdも一緒に配置してください。更新も同じ場所へ上書きします。アンインストール時は AviUtl2 を終了し、同梱ファイルを削除します。
 
 ## 水中から見上げる
 
@@ -176,6 +176,6 @@ X/Y/Z・中心・軸回転・透明度は0.01刻みの小数2桁、拡大率・�
 
 Copyright (c) 2026 VRAMの魔術師
 
-本体のソースコードは GNU General Public License v3.0（GPL-3.0-only）です。全文は [LICENSE](LICENSE)、共通基盤の由来と著作権表示は [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) を参照してください。
+本体のソースコードは GNU General Public License v3.0（GPL-3.0-only）です。全文は [LICENSE](LICENSE)、共通基盤の由来と著作権表示は [COMPONENT_NOTICES.md](COMPONENT_NOTICES.md) を参照してください。
 
-AviUtl ExEdit2 Plugin SDK 由来の定義は MIT ライセンスです。Copyright (c) 2025 Kenkun。全文は [ThirdParty/LICENSE.AviUtl2-SDK.txt](ThirdParty/LICENSE.AviUtl2-SDK.txt) に同梱しています。
+AviUtl2との接続には、VRAMの魔術師が作成したDelphi用SDKを使用しています。
